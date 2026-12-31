@@ -31,6 +31,7 @@ mkdir -p /opt/choujiang/data && cd /opt/choujiang
 cat > .env <<'EOF2'
 BOT_TOKEN=你的机器人Token
 PUBLIC_URL=https://你的域名
+MINI_APP_NAME=choujiang
 PORT=19988
 EOF2
 cat > docker-compose.yml <<'EOF2'
@@ -51,6 +52,14 @@ docker logs -f tg-lottery   # 看到 [bot] @xxx 开始轮询、[web] ... 即成�
 ```
 
 如果拉镜像提示无权限：到 GitHub 仓库的 Packages 里把该镜像包的可见性设为 Public。
+
+## 必须：在 BotFather 注册 Mini App
+
+群里打开 Mini App 必须走直达链接，所以要注册一次：
+@BotFather 发 `/newapp` → 选你的机器人 → 填标题/描述/图片 →
+**Web App URL 填 `https://你的域名/`** → 短名填一个英文词（如 `choujiang`）。
+然后把短名写进服务器 `.env` 的 `MINI_APP_NAME=choujiang`，重启容器。
+之后群里 `/lottery` 发出的按钮就是 `t.me/<机器人>/<短名>?startapp=<群ID>`。
 
 ## 部署（Docker 本地构建）
 

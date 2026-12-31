@@ -40,6 +40,7 @@ def load_env():
 load_env()
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
+MINI_APP_NAME = os.environ.get("MINI_APP_NAME", "").strip()  # BotFather /newapp 注册的应用短名
 PORT = int(os.environ.get("PORT", "19988"))
 DB_PATH = os.environ.get("DB_PATH", str(BASE / "lottery.db"))
 
@@ -67,7 +68,10 @@ def tg(method, params=None, timeout=35):
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             out = json.loads(r.read().decode())
-        return out.get("result") if out.get("ok") else None
+        if not out.get("ok"):
+            print(f"[tg] {method} error: {out.get('description')}", flush=True)
+            return None
+        return out.get("result")
     except Exception as e:  # noqa: BLE001 - 网络错误统一降级
         print(f"[tg] {method} failed: {e}", flush=True)
         return None
@@ -510,12 +514,17 @@ def send_lottery_card(chat_id, title=""):
         tg("sendMessage", {"chat_id": chat_id,
                            "text": "抽奖页地址还没配置（服务器 .env 里的 PUBLIC_URL），请联系机器人管理员。"})
         return
+    # 群里不能用 web_app 按钮，必须用 t.me/<bot>/<app>?startapp=<chat_id> 直达链接
+    # （应用需先在 BotFather 用 /newapp 注册，URL 填 PUBLIC_URL）
+    if MINI_APP_NAME:
+        button = {"text": "🎁 打开转盘抽奖",
+                  "url": f"https://t.me/{bot_username()}/{MINI_APP_NAME}?startapp={chat_id}"}
+    else:
+        button = {"text": "🎁 打开转盘抽奖", "url": miniapp_url(chat_id)}
     tg("sendMessage", {
         "chat_id": chat_id,
         "text": "🎡 转盘抽奖开始啦！\n群成员点下面按钮打开抽奖页。\n管理员点开后可改本群奖品、次数和指定必加频道。",
-        "reply_markup": {"inline_keyboard": [[
-            {"text": "🎁 打开转盘抽奖", "web_app": {"url": miniapp_url(chat_id)}}
-        ]]},
+        "reply_markup": {"inline_keyboard": [[button]]},
     })
 
 
