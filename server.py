@@ -116,6 +116,8 @@ def init_db():
               required_title TEXT DEFAULT '',
               required_link TEXT DEFAULT '',
               announce_wins INTEGER DEFAULT 1,
+              deadline INTEGER DEFAULT 0,
+              ended_notified INTEGER DEFAULT 0,
               created_at INTEGER DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS prizes(
@@ -146,6 +148,10 @@ def init_db():
         cols = [r[1] for r in c.execute("PRAGMA table_info(groups)")]
         if "announce_wins" not in cols:
             c.execute("ALTER TABLE groups ADD COLUMN announce_wins INTEGER DEFAULT 1")
+        if "deadline" not in cols:
+            c.execute("ALTER TABLE groups ADD COLUMN deadline INTEGER DEFAULT 0")
+        if "ended_notified" not in cols:
+            c.execute("ALTER TABLE groups ADD COLUMN ended_notified INTEGER DEFAULT 0")
         if "poster" not in cols:
             c.execute("ALTER TABLE groups ADD COLUMN poster BLOB")
         if "poster_mime" not in cols:
@@ -273,6 +279,8 @@ def do_draw(chat_id, user):
     group = ensure_group(chat_id)
     if not group["enabled"]:
         return None, -1, "活动暂未开启"
+    if group.get("deadline") and int(time.time()) >= group["deadline"]:
+        return None, -1, "活动已截止，感谢参与！"
     prizes = get_prizes(chat_id)
     with _db_lock, db() as c:
         used = c.execute(
@@ -429,7 +437,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({
                 "group": {k: group[k] for k in (
                     "chat_id", "title", "campaign_title", "enabled", "draws_per_user",
-                    "show_poster", "required_chat", "required_title", "required_link", "announce_wins")},
+                    "show_poster", "required_chat", "required_title", "required_link", "announce_wins", "deadline")},
                 "prizes": [{"name": p["name"], "item": p.get("item") or "", "weight": p["weight"], "stock": p["stock"]}
                            for p in get_prizes(chat_id)],
                 "is_member": is_member, "is_admin": is_admin, "required_ok": required_ok,
@@ -538,15 +546,20 @@ class Handler(BaseHTTPRequestHandler):
             draws = min(999, max(0, int(cfg.get("draws_per_user", 3))))
         except (TypeError, ValueError):
             draws = 3
+        try:
+            deadline = max(0, int(cfg.get("deadline", 0) or 0))
+        except (TypeError, ValueError):
+            deadline = 0
         with _db_lock, db() as c:
             c.execute(
                 "UPDATE groups SET campaign_title=?,enabled=?,draws_per_user=?,show_poster=?,"
-                "required_chat=?,required_title=?,required_link=?,announce_wins=? WHERE chat_id=?",
+                "required_chat=?,required_title=?,required_link=?,announce_wins=?,deadline=?,ended_notified=? WHERE chat_id=?",
                 (str(cfg.get("campaign_title", "🎡 转盘抽奖")).strip()[:40] or "🎡 转盘抽奖",
                  1 if cfg.get("enabled", True) else 0, draws,
                  1 if cfg.get("show_poster", True) else 0,
                  required_chat, required_title, required_link,
-                 1 if cfg.get("announce_wins", True) else 0, chat_id),
+                 1 if cfg.get("announce_wins", True) else 0, deadline,
+                 0 if deadline > int(time.time()) else 1, chat_id),
             )
             c.execute("DELETE FROM prizes WHERE chat_id=?", (chat_id,))
             for i, p in enumerate(clean):
@@ -586,6 +599,10 @@ def send_lottery_card(chat_id, title="", announce_text="", pin=False):
         text += f"\n\n🎁 本期奖品：\n{prize_lines}"
     if group.get("required_chat"):
         text += f"\n\n⚠️ 抽奖前请先加入 {group['required_chat']}"
+    if group.get("deadline"):
+        import datetime as _dt
+        text += "\n\n⏰ 截止时间：" + _dt.datetime.fromtimestamp(
+            group["deadline"], _dt.timezone(_dt.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M") + "（北京时间）"
     text += "\n\n👇 点下面按钮打开抽奖页，手快有手慢无！"
     msg = tg("sendMessage", {
         "chat_id": chat_id, "text": text,
@@ -655,6 +672,29 @@ def handle_update(upd):
                                "text": "发 /lottery 开启抽奖；管理员打开抽奖页可改奖品和指定必加频道。"})
 
 
+def deadline_loop():
+    """到截止时间自动在群里发结束公告 + 中奖名单（每群只发一次）。"""
+    while True:
+        try:
+            now = int(time.time())
+            with db() as c:
+                rows = [dict(r) for r in c.execute(
+                    "SELECT * FROM groups WHERE deadline>0 AND deadline<=? AND ended_notified=0",
+                    (now,)).fetchall()]
+            for g in rows:
+                winners = recent_winners(g["chat_id"], limit=50)
+                lines = "\n".join(f"• @{w['username']} — {w['prize_name']}" for w in winners)
+                text = f"🏁 {g.get('campaign_title') or '转盘抽奖'} 已截止，感谢大家参与！"
+                text += f"\n\n🏆 中奖名单：\n{lines}" if lines else "\n\n本期无人中奖。"
+                text += "\n\n请中奖人联系管理员发奖。"
+                tg("sendMessage", {"chat_id": g["chat_id"], "text": text})
+                with _db_lock, db() as c:
+                    c.execute("UPDATE groups SET ended_notified=1 WHERE chat_id=?", (g["chat_id"],))
+        except Exception as e:  # noqa: BLE001
+            print(f"[deadline] failed: {e}", flush=True)
+        time.sleep(30)
+
+
 def poll_loop():
     if not BOT_TOKEN:
         print("[bot] 未配置 BOT_TOKEN，只启动网页服务", flush=True)
@@ -682,6 +722,7 @@ def poll_loop():
 def main():
     init_db()
     threading.Thread(target=poll_loop, daemon=True).start()
+    threading.Thread(target=deadline_loop, daemon=True).start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     print(f"[web] http://0.0.0.0:{PORT}  PUBLIC_URL={PUBLIC_URL or '(未配置)'}", flush=True)
     server.serve_forever()
