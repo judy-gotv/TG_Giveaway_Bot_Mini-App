@@ -39,7 +39,7 @@ def load_env():
 load_env()
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
-PORT = int(os.environ.get("PORT", "8787"))
+PORT = int(os.environ.get("PORT", "8686"))
 DB_PATH = os.environ.get("DB_PATH", str(BASE / "lottery.db"))
 
 DEFAULT_PRIZES = [

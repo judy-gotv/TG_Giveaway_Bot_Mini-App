@@ -14,7 +14,44 @@
 - **真验证**：身份用 Telegram Mini App 签名校验；抽奖前服务器查群成员 + 指定频道成员，不满足不能抽
 - **防作弊**：中奖结果在服务器端产生并扣库存、记次数，前端改不了；同一人多设备共用次数（按 TG 账号计）
 
-## 部署（Docker，推荐）
+## 部署（Docker 镜像，推荐）
+
+GitHub Actions 会在推送到 `main` 或打 `v*` 标签时，自动构建多架构镜像
+（`linux/amd64` + `linux/arm64`）并推送到 GHCR：
+
+```
+ghcr.io/judy-gotv/tg_giveaway_bot_mini-app:latest
+```
+
+服务器上不用拉源码，直接用镜像跑（前提：一台有公网 HTTPS 域名的服务器，Mini App 必须 HTTPS）：
+
+```bash
+mkdir -p tg-lottery && cd tg-lottery
+cat > .env <<'EOF2'
+BOT_TOKEN=你的机器人Token
+PUBLIC_URL=https://你的域名
+PORT=8686
+EOF2
+cat > docker-compose.yml <<'EOF2'
+services:
+  tg-lottery:
+    image: ghcr.io/judy-gotv/tg_giveaway_bot_mini-app:latest
+    container_name: tg-lottery
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:8686:8686"
+    volumes:
+      - ./data:/data
+EOF2
+docker compose up -d
+docker logs -f tg-lottery   # 看到 [bot] @xxx 开始轮询、[web] ... 即成功
+# 更新版本：docker compose pull && docker compose up -d
+```
+
+如果拉镜像提示无权限：到 GitHub 仓库的 Packages 里把该镜像包的可见性设为 Public。
+
+## 部署（Docker 本地构建）
 
 前提：一台有公网 HTTPS 域名的服务器（Mini App 必须 HTTPS）。
 
@@ -27,14 +64,14 @@ cp .env.example .env
 nano .env
 #   BOT_TOKEN=你的机器人Token（泄露过就去 @BotFather 撤销重发）
 #   PUBLIC_URL=https://你的域名
-#   PORT=8787
+#   PORT=8686
 
 # 3. 启动
 docker compose up -d --build
 docker logs -f tg-lottery   # 看到 [bot] @xxx 开始轮询、[web] ... 即成功
 ```
 
-然后给域名配反向代理到 `127.0.0.1:8787`（宝塔：网站 → 反向代理 → 目标 http://127.0.0.1:8787，并开启 SSL；Caddy 一行 `reverse_proxy 127.0.0.1:8787`）。
+然后给域名配反向代理到 `127.0.0.1:8686`（宝塔：网站 → 反向代理 → 目标 http://127.0.0.1:8686，并开启 SSL；Caddy 一行 `reverse_proxy 127.0.0.1:8686`）。
 
 ## 部署（不用 Docker，systemd）
 
