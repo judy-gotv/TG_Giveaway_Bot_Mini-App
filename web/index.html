@@ -39,7 +39,7 @@
   input[type=number]{width:110px}
   .edit-row{display:flex;gap:8px;margin-bottom:8px;align-items:center}
   .edit-row input[type=text]{flex:1;min-width:0}
-  .edit-row input[type=number]{width:70px}
+  .edit-row input[type=number]{width:56px}
   .edit-row button{border:none;background:#ffe1d6;color:var(--red);width:34px;height:34px;border-radius:10px;cursor:pointer;flex:none}
   .hint{font-size:13px;color:#8a5a3b;line-height:1.7}
   .check{display:flex;align-items:center;gap:8px;font-size:15px;margin-top:12px}
@@ -92,7 +92,7 @@
     <p class="hint">填了之后，成员必须先加入这个频道才能抽奖。注意：要把本机器人设为该频道管理员，否则无法验证成员身份。</p>
     <label>每人可抽次数（0 = 不限）</label>
     <input type="number" id="cfgDraws" min="0" max="999">
-    <label>奖品（名称 / 权重 / 库存，库存 -1 = 不限）</label>
+    <label>奖品（奖项 / 奖品内容 / 权重 / 库存，库存 -1 = 不限）</label>
     <div id="editList"></div>
     <button class="btn btn-ghost" id="addPrize">＋ 添加奖品</button>
     <label class="check"><input type="checkbox" id="cfgEnabled"> 活动开启</label>
@@ -157,7 +157,7 @@ function render() {
 
   drawWheel();
   $("prizeList").innerHTML = state.prizes.map((p,i) =>
-    `<div class="row"><span><span class="dot" style="background:${COLORS[i%COLORS.length]}"></span>${esc(p.name)}</span>` +
+    `<div class="row"><span><span class="dot" style="background:${COLORS[i%COLORS.length]}"></span>${esc(p.name)}${p.item ? " · " + esc(p.item) : ""}</span>` +
     `<span>${p.stock < 0 ? "" : "剩 " + p.stock}</span></div>`).join("");
   $("winners").innerHTML = state.winners.length
     ? state.winners.map(w => `<div class="row"><span>@${esc(w.username)}</span><b>${esc(w.prize_name)}</b></div>`).join("")
@@ -220,7 +220,7 @@ $("spinBtn").onclick = async () => {
   setTimeout(async () => {
     spinning = false;
     const noWin = /谢谢|未中奖/.test(res.prize);
-    $("result").textContent = noWin ? `🧧 ${res.prize}，新年快乐！` : `🎉 恭喜抽中：${res.prize}`;
+    $("result").textContent = noWin ? `🧧 ${res.prize}，新年快乐！` : `🎉 恭喜抽中 ${res.prize}${res.item ? "：" + res.item : ""}`;
     if (!noWin) confetti();
     await load();
   }, 5400);
@@ -244,10 +244,11 @@ function confetti() {
   })(t0);
 }
 // ---- 管理员设置 ----
-function editRow(name, weight, stock) {
+function editRow(name, item, weight, stock) {
   const row = document.createElement("div");
   row.className = "edit-row";
-  row.innerHTML = `<input type="text" placeholder="奖品名" value="${esc(name)}">
+  row.innerHTML = `<input type="text" placeholder="奖项，如一等奖" value="${esc(name)}">
+    <input type="text" placeholder="奖品内容，如红包100元" value="${esc(item || "")}">
     <input type="number" placeholder="权重" value="${weight}">
     <input type="number" placeholder="库存" value="${stock}">
     <button title="删除">✕</button>`;
@@ -262,13 +263,13 @@ function fillAdmin() {
   $("cfgEnabled").checked = !!g.enabled;
   $("cfgPoster").checked = !!g.show_poster;
   const list = $("editList"); list.innerHTML = "";
-  state.prizes.forEach(p => list.appendChild(editRow(p.name, p.weight, p.stock)));
+  state.prizes.forEach(p => list.appendChild(editRow(p.name, p.item, p.weight, p.stock)));
 }
-$("addPrize").onclick = () => $("editList").appendChild(editRow("", 10, -1));
+$("addPrize").onclick = () => $("editList").appendChild(editRow("", "", 10, -1));
 $("saveCfg").onclick = async () => {
   const prizes = [...document.querySelectorAll("#editList .edit-row")].map(row => {
-    const [n,w,s] = row.querySelectorAll("input");
-    return {name: n.value.trim(), weight: parseFloat(w.value)||0, stock: parseInt(s.value,10)};
+    const [n,it,w,s] = row.querySelectorAll("input");
+    return {name: n.value.trim(), item: it.value.trim(), weight: parseFloat(w.value)||0, stock: parseInt(s.value,10)};
   });
   try {
     const d = await api("/api/admin/save", {config: {

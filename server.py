@@ -121,6 +121,7 @@ def init_db():
               id INTEGER PRIMARY KEY AUTOINCREMENT,
               chat_id INTEGER NOT NULL,
               name TEXT NOT NULL,
+              item TEXT DEFAULT '',
               weight REAL DEFAULT 0,
               stock INTEGER DEFAULT -1,
               initial_stock INTEGER DEFAULT -1,
@@ -138,6 +139,9 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_draws_chat_user ON draws(chat_id, user_id);
             """
         )
+        pcols = [r[1] for r in c.execute("PRAGMA table_info(prizes)")]
+        if "item" not in pcols:
+            c.execute("ALTER TABLE prizes ADD COLUMN item TEXT DEFAULT ''")
         cols = [r[1] for r in c.execute("PRAGMA table_info(groups)")]
         if "poster" not in cols:
             c.execute("ALTER TABLE groups ADD COLUMN poster BLOB")
@@ -256,7 +260,9 @@ def do_draw(chat_id, user):
         name = user.get("username") or user.get("first_name") or str(user["id"])
         c.execute(
             "INSERT INTO draws(chat_id,user_id,username,prize_name,created_at) VALUES(?,?,?,?,?)",
-            (chat_id, user["id"], name, prize["name"], int(time.time())),
+            (chat_id, user["id"], name,
+             prize["name"] + (f" · {prize['item']}" if prize.get("item") else ""),
+             int(time.time())),
         )
         idx = next(i for i, p in enumerate(prizes) if p["id"] == prize["id"])
         return prize, idx, ""
@@ -390,7 +396,7 @@ class Handler(BaseHTTPRequestHandler):
                 "group": {k: group[k] for k in (
                     "chat_id", "title", "campaign_title", "enabled", "draws_per_user",
                     "show_poster", "required_chat", "required_title", "required_link")},
-                "prizes": [{"name": p["name"], "weight": p["weight"], "stock": p["stock"]}
+                "prizes": [{"name": p["name"], "item": p.get("item") or "", "weight": p["weight"], "stock": p["stock"]}
                            for p in get_prizes(chat_id)],
                 "is_member": is_member, "is_admin": is_admin, "required_ok": required_ok,
                 "remaining": left, "my_records": records,
@@ -411,7 +417,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": err}, 400)
             total, _ = my_draws(chat_id, user["id"])
             left = None if not group["draws_per_user"] else max(0, group["draws_per_user"] - total)
-            return self.send_json({"prize": prize["name"], "index": idx, "remaining": left})
+            return self.send_json({"prize": prize["name"], "item": prize.get("item") or "",
+                                   "index": idx, "remaining": left})
 
         if path == "/api/admin/save":
             if not is_admin:
@@ -464,7 +471,8 @@ class Handler(BaseHTTPRequestHandler):
                 stock = int(p.get("stock", -1))
             except (TypeError, ValueError):
                 return self.send_json({"error": "权重和库存要填数字"}, 400)
-            clean.append({"name": name, "weight": weight, "stock": max(-1, stock)})
+            clean.append({"name": name, "item": str(p.get("item", "")).strip()[:60],
+                          "weight": weight, "stock": max(-1, stock)})
         if all(p["weight"] == 0 for p in clean):
             return self.send_json({"error": "权重不能全是 0"}, 400)
 
@@ -497,8 +505,8 @@ class Handler(BaseHTTPRequestHandler):
             c.execute("DELETE FROM prizes WHERE chat_id=?", (chat_id,))
             for i, p in enumerate(clean):
                 c.execute(
-                    "INSERT INTO prizes(chat_id,name,weight,stock,initial_stock,sort) VALUES(?,?,?,?,?,?)",
-                    (chat_id, p["name"], p["weight"], p["stock"], p["stock"], i),
+                    "INSERT INTO prizes(chat_id,name,item,weight,stock,initial_stock,sort) VALUES(?,?,?,?,?,?,?)",
+                    (chat_id, p["name"], p["item"], p["weight"], p["stock"], p["stock"], i),
                 )
         return self.send_json({"ok": True, "warning": warn})
 
