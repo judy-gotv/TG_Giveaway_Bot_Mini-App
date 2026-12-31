@@ -7,4 +7,4 @@ services:
     ports:
       - "127.0.0.1:19988:19988"
     volumes:
-      - ./data:/data
+      - /opt/choujiang/data:/data

@@ -27,7 +27,7 @@ ghcr.io/judy-gotv/tg_giveaway_bot_mini-app:latest
 服务器上不用拉源码，直接用镜像跑（前提：一台有公网 HTTPS 域名的服务器，Mini App 必须 HTTPS）：
 
 ```bash
-mkdir -p tg-lottery && cd tg-lottery
+mkdir -p /opt/choujiang/data && cd /opt/choujiang
 cat > .env <<'EOF2'
 BOT_TOKEN=你的机器人Token
 PUBLIC_URL=https://你的域名
@@ -43,7 +43,7 @@ services:
     ports:
       - "127.0.0.1:19988:19988"
     volumes:
-      - ./data:/data
+      - /opt/choujiang/data:/data
 EOF2
 docker compose up -d
 docker logs -f tg-lottery   # 看到 [bot] @xxx 开始轮询、[web] ... 即成功
