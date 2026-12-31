@@ -226,13 +226,13 @@ $("spinBtn").onclick = async () => {
   catch (e) { spinning = false; $("result").textContent = e.message; load(); return; }
   const n = state.prizes.length, seg = 360/n;
   const jitter = (Math.random()-0.5) * seg * 0.6;
-  const targetMod = ((360 - res.index*seg + jitter) % 360 + 360) % 360;
+  const targetMod = ((360 - (res.index*seg + seg/2) + jitter) % 360 + 360) % 360;
   const currentMod = ((rotation % 360) + 360) % 360;
   rotation += 360*6 + ((targetMod - currentMod) + 360) % 360;
   $("wheel").style.transform = `rotate(${rotation}deg)`;
   setTimeout(async () => {
     spinning = false;
-    const noWin = /谢谢|未中奖/.test(res.prize);
+    const noWin = /谢谢|未中奖|新年快乐/.test(res.prize);
     $("result").textContent = noWin ? `🧧 ${res.prize}，新年快乐！` : `🎉 恭喜抽中 ${res.prize}${res.item ? "：" + res.item : ""}`;
     if (!noWin) confetti();
     await load();
