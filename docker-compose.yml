@@ -5,6 +5,6 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      - "127.0.0.1:8686:8686"
+      - "127.0.0.1:19988:19988"
     volumes:
       - ./data:/data

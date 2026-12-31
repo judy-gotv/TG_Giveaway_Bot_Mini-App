@@ -2,7 +2,7 @@ FROM python:3.12-alpine
 WORKDIR /app
 COPY server.py ./
 COPY web ./web
-ENV PORT=8686 DB_PATH=/data/lottery.db
+ENV PORT=19988 DB_PATH=/data/lottery.db
 VOLUME ["/data"]
-EXPOSE 8686
+EXPOSE 19988
 CMD ["python3", "server.py"]

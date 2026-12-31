@@ -30,7 +30,7 @@ mkdir -p tg-lottery && cd tg-lottery
 cat > .env <<'EOF2'
 BOT_TOKEN=你的机器人Token
 PUBLIC_URL=https://你的域名
-PORT=8686
+PORT=19988
 EOF2
 cat > docker-compose.yml <<'EOF2'
 services:
@@ -40,7 +40,7 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      - "127.0.0.1:8686:8686"
+      - "127.0.0.1:19988:19988"
     volumes:
       - ./data:/data
 EOF2
@@ -64,14 +64,14 @@ cp .env.example .env
 nano .env
 #   BOT_TOKEN=你的机器人Token（泄露过就去 @BotFather 撤销重发）
 #   PUBLIC_URL=https://你的域名
-#   PORT=8686
+#   PORT=19988
 
 # 3. 启动
 docker compose up -d --build
 docker logs -f tg-lottery   # 看到 [bot] @xxx 开始轮询、[web] ... 即成功
 ```
 
-然后给域名配反向代理到 `127.0.0.1:8686`（宝塔：网站 → 反向代理 → 目标 http://127.0.0.1:8686，并开启 SSL；Caddy 一行 `reverse_proxy 127.0.0.1:8686`）。
+然后给域名配反向代理到 `127.0.0.1:19988`（宝塔：网站 → 反向代理 → 目标 http://127.0.0.1:19988，并开启 SSL；Caddy 一行 `reverse_proxy 127.0.0.1:19988`）。
 
 ## 部署（不用 Docker，systemd）
 
