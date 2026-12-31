@@ -105,6 +105,9 @@
     <div style="margin-top:16px">
       <button class="btn btn-main" id="saveCfg">保存设置</button>
       <button class="btn btn-ghost" id="resetCfg">重置记录与库存</button>
+    <label>开奖通知文案（留空用默认，自动带奖品清单）</label>
+    <input type="text" id="announceText" placeholder="如：🧧 跨年抽奖开启，今晚 20:00 截止！">
+    <button class="btn btn-main" id="announceBtn">📣 通知全群开奖（发公告并置顶）</button>
     </div>
     <p class="msg" id="adminMsg"></p>
   </div>
@@ -281,6 +284,12 @@ $("saveCfg").onclick = async () => {
       announce_wins: $("cfgAnnounce").checked, prizes}});
     $("adminMsg").textContent = d.warning || "✅ 已保存，本群成员打开就是新设置。";
     await load();
+  } catch (e) { $("adminMsg").textContent = e.message; }
+};
+$("announceBtn").onclick = async () => {
+  try {
+    await api("/api/admin/announce", {text: $("announceText").value});
+    $("adminMsg").textContent = "✅ 开奖通知已发到群里并置顶。";
   } catch (e) { $("adminMsg").textContent = e.message; }
 };
 $("resetCfg").onclick = async () => {

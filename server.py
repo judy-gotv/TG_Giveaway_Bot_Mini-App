@@ -482,6 +482,15 @@ class Handler(BaseHTTPRequestHandler):
             save_poster(chat_id, None, "")
             return self.send_json({"ok": True})
 
+        if path == "/api/admin/announce":
+            if not is_admin:
+                return self.send_json({"error": "只有本群管理员才能发开奖通知"}, 403)
+            msg = send_lottery_card(chat_id, group.get("title", ""),
+                                    announce_text=str(data.get("text", ""))[:500], pin=True)
+            if not msg:
+                return self.send_json({"error": "发送失败，看服务器日志 [tg] 报错"}, 502)
+            return self.send_json({"ok": True})
+
         if path == "/api/admin/reset":
             if not is_admin:
                 return self.send_json({"error": "只有本群管理员才能重置"}, 403)
@@ -553,7 +562,7 @@ def miniapp_url(chat_id):
     return f"{PUBLIC_URL}/?chat_id={chat_id}"
 
 
-def send_lottery_card(chat_id, title=""):
+def send_lottery_card(chat_id, title="", announce_text="", pin=False):
     ensure_group(chat_id, title)
     if not PUBLIC_URL:
         tg("sendMessage", {"chat_id": chat_id,
@@ -567,11 +576,25 @@ def send_lottery_card(chat_id, title=""):
         # 主 Mini App（BotFather 里 Enable Mini App 并填 URL）直达链接
         link = f"https://t.me/{bot_username()}?startapp={chat_id}"
     button = {"text": "🎁 打开转盘抽奖", "url": link}
-    tg("sendMessage", {
-        "chat_id": chat_id,
-        "text": "🎡 转盘抽奖开始啦！\n群成员点下面按钮打开抽奖页。\n管理员点开后可改本群奖品、次数和指定必加频道。",
+    group = ensure_group(chat_id, title)
+    prizes = get_prizes(chat_id)
+    prize_lines = "\n".join(
+        f"• {p['name']}" + (f"：{p['item']}" if p.get("item") else "")
+        for p in prizes if not is_no_win(p["name"]))
+    text = announce_text.strip() or f"📣 {group.get('campaign_title') or '转盘抽奖'} 开始啦！"
+    if prize_lines:
+        text += f"\n\n🎁 本期奖品：\n{prize_lines}"
+    if group.get("required_chat"):
+        text += f"\n\n⚠️ 抽奖前请先加入 {group['required_chat']}"
+    text += "\n\n👇 点下面按钮打开抽奖页，手快有手慢无！"
+    msg = tg("sendMessage", {
+        "chat_id": chat_id, "text": text,
         "reply_markup": {"inline_keyboard": [[button]]},
     })
+    if pin and msg and msg.get("message_id"):
+        tg("pinChatMessage", {"chat_id": chat_id, "message_id": msg["message_id"],
+                              "disable_notification": False}, timeout=10)
+    return msg
 
 
 def handle_update(upd):
@@ -619,6 +642,14 @@ def handle_update(upd):
     if chat_type in ("group", "supergroup"):
         if cmd in ("/lottery", "/抽奖", "/setup", "/设置", "/start"):
             send_lottery_card(chat_id, chat.get("title", ""))
+        elif cmd in ("/announce", "/通知", "/开奖"):
+            sender = (msg.get("from") or {}).get("id")
+            member = tg("getChatMember", {"chat_id": chat_id, "user_id": sender}, timeout=10) or {}
+            if member.get("status") in ("creator", "administrator"):
+                extra = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ""
+                send_lottery_card(chat_id, chat.get("title", ""), announce_text=extra, pin=True)
+            else:
+                tg("sendMessage", {"chat_id": chat_id, "text": "只有管理员才能发开奖通知。"})
         elif cmd == "/help":
             tg("sendMessage", {"chat_id": chat_id,
                                "text": "发 /lottery 开启抽奖；管理员打开抽奖页可改奖品和指定必加频道。"})
