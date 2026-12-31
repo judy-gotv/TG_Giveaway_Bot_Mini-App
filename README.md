@@ -1,0 +1,64 @@
+# TG 转盘抽奖机器人（Mini App · 多群版）
+
+一个机器人，谁都可以邀请到自己的群里办转盘抽奖。每个群一套独立配置，互不冲突。
+
+## 功能
+
+- **谁都能邀请**：私聊机器人点「把我加进群组」，或直接把机器人拉进群；机器人在群里发 `/lottery` 开启抽奖
+- **多群隔离**：奖品、权重、库存、每人次数、指定必加频道、抽奖记录，全部按群 ID 分开存
+- **管理员设置**：群管理员打开抽奖页，底部自动出现设置面板（普通成员看不到），可改：
+  - 活动标题、每人可抽次数、活动开关、是否显示海报
+  - 奖品名称 / 权重（越大越容易中）/ 库存（-1 = 不限）
+  - **指定必加频道**：填 `@频道名` 后，成员必须先加入该频道才能抽奖
+  - 一键重置本群记录与库存
+- **真验证**：身份用 Telegram Mini App 签名校验；抽奖前服务器查群成员 + 指定频道成员，不满足不能抽
+- **防作弊**：中奖结果在服务器端产生并扣库存、记次数，前端改不了；同一人多设备共用次数（按 TG 账号计）
+
+## 部署（Docker，推荐）
+
+前提：一台有公网 HTTPS 域名的服务器（Mini App 必须 HTTPS）。
+
+```bash
+# 1. 解压到服务器，进目录
+cd tg-lottery-bot
+
+# 2. 写配置（Token 只填在服务器上，不要发到聊天里）
+cp .env.example .env
+nano .env
+#   BOT_TOKEN=你的机器人Token（泄露过就去 @BotFather 撤销重发）
+#   PUBLIC_URL=https://你的域名
+#   PORT=8787
+
+# 3. 启动
+docker compose up -d --build
+docker logs -f tg-lottery   # 看到 [bot] @xxx 开始轮询、[web] ... 即成功
+```
+
+然后给域名配反向代理到 `127.0.0.1:8787`（宝塔：网站 → 反向代理 → 目标 http://127.0.0.1:8787，并开启 SSL；Caddy 一行 `reverse_proxy 127.0.0.1:8787`）。
+
+## 部署（不用 Docker，systemd）
+
+```bash
+mkdir -p /opt/tg-lottery-bot && cp -r . /opt/tg-lottery-bot/
+cp .env.example /opt/tg-lottery-bot/.env && nano /opt/tg-lottery-bot/.env
+cp tg-lottery.service /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now tg-lottery
+journalctl -u tg-lottery -f
+```
+
+只需 Python 3.10+，零第三方依赖，数据存在同目录 `lottery.db`（SQLite），备份拷走这个文件即可。
+顶部海报图已内嵌在 `web/index.html` 里，换图就替换里面 `<img class="poster">` 的 `src`。
+
+## 使用
+
+1. 私聊机器人发 `/start`，点「把我加进群组」；或手动把机器人拉进群（建议设为管理员，查成员更稳）
+2. 在群里发 `/lottery`，机器人发出抽奖按钮
+3. 群管理员点按钮打开抽奖页，在底部设置本群奖品；要设必加频道就填 `@频道名`
+   - **注意**：指定频道要把本机器人设为该频道管理员，否则 Telegram 不让查频道成员，验证会一直不通过
+4. 成员点按钮打开：不在群 / 没加指定频道会被拦下并给出加入按钮，满足后才能转
+
+## 说明与边界
+
+- 抽奖页必须从 Telegram 里点机器人按钮打开；用普通浏览器打开只会提示去 TG 打开（拿不到身份，无法验证）
+- 机器人用长轮询收消息，不需要给机器人配 webhook；但 Mini App 页面本身需要 HTTPS 域名
+- 奖品兑奖不在本程序范围内：中奖记录在页面「最近中奖」和数据库 `draws` 表里，管理员凭记录发奖
