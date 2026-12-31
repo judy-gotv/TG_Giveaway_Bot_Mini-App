@@ -115,6 +115,7 @@ def init_db():
               required_chat TEXT DEFAULT '',
               required_title TEXT DEFAULT '',
               required_link TEXT DEFAULT '',
+              announce_wins INTEGER DEFAULT 1,
               created_at INTEGER DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS prizes(
@@ -143,6 +144,8 @@ def init_db():
         if "item" not in pcols:
             c.execute("ALTER TABLE prizes ADD COLUMN item TEXT DEFAULT ''")
         cols = [r[1] for r in c.execute("PRAGMA table_info(groups)")]
+        if "announce_wins" not in cols:
+            c.execute("ALTER TABLE groups ADD COLUMN announce_wins INTEGER DEFAULT 1")
         if "poster" not in cols:
             c.execute("ALTER TABLE groups ADD COLUMN poster BLOB")
         if "poster_mime" not in cols:
@@ -219,6 +222,37 @@ def recent_winners(chat_id, limit=10):
             (chat_id, limit),
         ).fetchall()
     return [dict(r) for r in rows]
+
+
+NO_WIN_WORDS = ("谢谢", "未中奖", "新年快乐")
+
+
+def is_no_win(name):
+    return any(w in name for w in NO_WIN_WORDS)
+
+
+def notify_win(chat_id, group, user, prize):
+    """中奖后：群里公告 @中奖人，并私聊通知本群管理员（没私聊过机器人的管理员会发不出去，忽略）。"""
+    if is_no_win(prize["name"]):
+        return
+    item = prize.get("item") or ""
+    prize_text = prize["name"] + (f"：{item}" if item else "")
+    name = user.get("first_name") or user.get("username") or str(user["id"])
+    mention = f'<a href="tg://user?id={user["id"]}">{name}</a>'
+    if group.get("announce_wins", 1):
+        tg("sendMessage", {
+            "chat_id": chat_id, "parse_mode": "HTML",
+            "text": f"🎉 恭喜 {mention} 抽中 <b>{prize_text}</b>！\n请管理员联系中奖人发奖。",
+        })
+    admins = tg("getChatAdministrators", {"chat_id": chat_id}, timeout=10) or []
+    for a in admins:
+        au = a.get("user") or {}
+        if au.get("is_bot") or au.get("id") == user["id"]:
+            continue
+        tg("sendMessage", {
+            "chat_id": au["id"], "parse_mode": "HTML",
+            "text": f"🏆 中奖通知\n群「{group.get('title') or chat_id}」里 {mention} 抽中了 <b>{prize_text}</b>，记得发奖。",
+        }, timeout=10)
 
 
 def pick_prize(prizes):
@@ -395,7 +429,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({
                 "group": {k: group[k] for k in (
                     "chat_id", "title", "campaign_title", "enabled", "draws_per_user",
-                    "show_poster", "required_chat", "required_title", "required_link")},
+                    "show_poster", "required_chat", "required_title", "required_link", "announce_wins")},
                 "prizes": [{"name": p["name"], "item": p.get("item") or "", "weight": p["weight"], "stock": p["stock"]}
                            for p in get_prizes(chat_id)],
                 "is_member": is_member, "is_admin": is_admin, "required_ok": required_ok,
@@ -415,6 +449,8 @@ class Handler(BaseHTTPRequestHandler):
             prize, idx, err = do_draw(chat_id, user)
             if err:
                 return self.send_json({"error": err}, 400)
+            threading.Thread(target=notify_win, args=(chat_id, group, user, prize),
+                             daemon=True).start()
             total, _ = my_draws(chat_id, user["id"])
             left = None if not group["draws_per_user"] else max(0, group["draws_per_user"] - total)
             return self.send_json({"prize": prize["name"], "item": prize.get("item") or "",
@@ -496,11 +532,12 @@ class Handler(BaseHTTPRequestHandler):
         with _db_lock, db() as c:
             c.execute(
                 "UPDATE groups SET campaign_title=?,enabled=?,draws_per_user=?,show_poster=?,"
-                "required_chat=?,required_title=?,required_link=? WHERE chat_id=?",
+                "required_chat=?,required_title=?,required_link=?,announce_wins=? WHERE chat_id=?",
                 (str(cfg.get("campaign_title", "🎡 转盘抽奖")).strip()[:40] or "🎡 转盘抽奖",
                  1 if cfg.get("enabled", True) else 0, draws,
                  1 if cfg.get("show_poster", True) else 0,
-                 required_chat, required_title, required_link, chat_id),
+                 required_chat, required_title, required_link,
+                 1 if cfg.get("announce_wins", True) else 0, chat_id),
             )
             c.execute("DELETE FROM prizes WHERE chat_id=?", (chat_id,))
             for i, p in enumerate(clean):
