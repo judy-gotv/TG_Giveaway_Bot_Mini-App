@@ -97,6 +97,10 @@
     <button class="btn btn-ghost" id="addPrize">＋ 添加奖品</button>
     <label class="check"><input type="checkbox" id="cfgEnabled"> 活动开启</label>
     <label class="check"><input type="checkbox" id="cfgPoster"> 显示顶部海报图</label>
+    <label>自定义海报图（本群专属）</label>
+    <input type="file" id="posterFile" accept="image/jpeg,image/png,image/webp">
+    <p class="hint">选一张图就会自动上传并替换本群海报（建议方形，自动压缩）。不传就用默认羊年图。</p>
+    <button class="btn btn-ghost" id="posterReset">恢复默认海报</button>
     <div style="margin-top:16px">
       <button class="btn btn-main" id="saveCfg">保存设置</button>
       <button class="btn btn-ghost" id="resetCfg">重置记录与库存</button>
@@ -114,6 +118,7 @@ if (!chatId && tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param)
   chatId = tg.initDataUnsafe.start_param;
 const COLORS = ["#d92b20","#f97316","#123a7d","#16a34a","#9333ea","#eab308","#ec4899","#0891b2","#65a30d","#b45309"];
 let state = null, rotation = 0, spinning = false;
+const DEFAULT_POSTER = document.getElementById("poster").src;
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
@@ -133,6 +138,7 @@ function render() {
   const g = state.group;
   $("title").textContent = g.campaign_title;
   $("poster").classList.toggle("hidden", !g.show_poster);
+  $("poster").src = state.poster_url || DEFAULT_POSTER;
   $("subtitle").textContent = g.title ? `「${g.title}」专属活动` : "群专属活动";
   // 指定频道门槛
   const gate = $("gate");
@@ -276,6 +282,26 @@ $("saveCfg").onclick = async () => {
 $("resetCfg").onclick = async () => {
   if (!confirm("确定清空本群抽奖记录并恢复奖品库存？")) return;
   try { await api("/api/admin/reset"); $("adminMsg").textContent = "✅ 已重置。"; await load(); }
+  catch (e) { $("adminMsg").textContent = e.message; }
+};
+$("posterFile").onchange = async () => {
+  const file = $("posterFile").files[0];
+  if (!file) return;
+  $("adminMsg").textContent = "海报上传中…";
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, 900 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
+    cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
+    const dataUrl = cv.toDataURL("image/jpeg", 0.85);
+    await api("/api/admin/poster", {image_base64: dataUrl.split(",")[1]});
+    $("adminMsg").textContent = "✅ 海报已更新，本群成员打开就是新图。";
+    await load();
+  } catch (e) { $("adminMsg").textContent = "上传失败：" + e.message; }
+};
+$("posterReset").onclick = async () => {
+  try { await api("/api/admin/poster/reset"); $("adminMsg").textContent = "✅ 已恢复默认海报。"; await load(); }
   catch (e) { $("adminMsg").textContent = e.message; }
 };
 load();

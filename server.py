@@ -13,6 +13,7 @@ import hashlib
 import hmac
 import json
 import os
+import base64
 import random
 import re
 import sqlite3
@@ -133,6 +134,11 @@ def init_db():
             CREATE INDEX IF NOT EXISTS idx_draws_chat_user ON draws(chat_id, user_id);
             """
         )
+        cols = [r[1] for r in c.execute("PRAGMA table_info(groups)")]
+        if "poster" not in cols:
+            c.execute("ALTER TABLE groups ADD COLUMN poster BLOB")
+        if "poster_mime" not in cols:
+            c.execute("ALTER TABLE groups ADD COLUMN poster_mime TEXT DEFAULT ''")
 
 
 def ensure_group(chat_id, title=""):
@@ -152,6 +158,29 @@ def ensure_group(chat_id, title=""):
                 (chat_id, p["name"], p["weight"], p["stock"], p["stock"], i),
             )
         return dict(c.execute("SELECT * FROM groups WHERE chat_id=?", (chat_id,)).fetchone())
+
+
+def save_poster(chat_id, data, mime):
+    with _db_lock, db() as c:
+        c.execute("UPDATE groups SET poster=?,poster_mime=? WHERE chat_id=?", (data, mime, chat_id))
+
+
+def get_poster(chat_id):
+    with db() as c:
+        row = c.execute("SELECT poster,poster_mime FROM groups WHERE chat_id=?", (chat_id,)).fetchone()
+    if row and row["poster"]:
+        return bytes(row["poster"]), row["poster_mime"] or "image/jpeg"
+    return None, ""
+
+
+def sniff_image(data):
+    if data[:3] == b"\xff\xd8\xff":
+        return "image/jpeg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return ""
 
 
 def get_prizes(chat_id):
@@ -291,6 +320,22 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         if path in ("/", "/index.html"):
             return self.serve_file(BASE / "web" / "index.html", "text/html; charset=utf-8")
+        if path == "/api/poster":
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                cid = int((qs.get("chat_id") or [""])[0])
+            except ValueError:
+                return self.send_json({"error": "bad chat_id"}, 400)
+            data, mime = get_poster(cid)
+            if not data:
+                return self.send_json({"error": "no custom poster"}, 404)
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "public, max-age=300")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if path == "/healthz":
             return self.send_json({"ok": True, "bot": bot_username()})
         self.send_json({"error": "not found"}, 404)
@@ -347,6 +392,8 @@ class Handler(BaseHTTPRequestHandler):
                 "remaining": left, "my_records": records,
                 "winners": recent_winners(chat_id),
                 "bot_username": bot_username(),
+                "poster_url": (f"/api/poster?chat_id={chat_id}&v={len(get_poster(chat_id)[0] or b'')}"
+                               if get_poster(chat_id)[0] else ""),
             })
 
         if path == "/api/draw":
@@ -366,6 +413,27 @@ class Handler(BaseHTTPRequestHandler):
             if not is_admin:
                 return self.send_json({"error": "只有本群管理员才能改设置"}, 403)
             return self.admin_save(chat_id, data)
+
+        if path == "/api/admin/poster":
+            if not is_admin:
+                return self.send_json({"error": "只有本群管理员才能上传海报"}, 403)
+            try:
+                raw = base64.b64decode(data.get("image_base64", ""), validate=True)
+            except Exception:
+                return self.send_json({"error": "图片数据不对"}, 400)
+            if not raw or len(raw) > 2 * 1024 * 1024:
+                return self.send_json({"error": "图片太大了，请控制在 2MB 以内"}, 400)
+            mime = sniff_image(raw)
+            if not mime:
+                return self.send_json({"error": "只支持 JPG / PNG / WebP 图片"}, 400)
+            save_poster(chat_id, raw, mime)
+            return self.send_json({"ok": True, "poster_url": f"/api/poster?chat_id={chat_id}&v={len(raw)}"})
+
+        if path == "/api/admin/poster/reset":
+            if not is_admin:
+                return self.send_json({"error": "只有本群管理员才能改海报"}, 403)
+            save_poster(chat_id, None, "")
+            return self.send_json({"ok": True})
 
         if path == "/api/admin/reset":
             if not is_admin:
