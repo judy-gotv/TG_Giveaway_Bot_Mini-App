@@ -118,6 +118,7 @@ def init_db():
               announce_wins INTEGER DEFAULT 1,
               deadline INTEGER DEFAULT 0,
               ended_notified INTEGER DEFAULT 0,
+              publisher_id INTEGER DEFAULT 0,
               created_at INTEGER DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS prizes(
@@ -152,6 +153,8 @@ def init_db():
             c.execute("ALTER TABLE groups ADD COLUMN deadline INTEGER DEFAULT 0")
         if "ended_notified" not in cols:
             c.execute("ALTER TABLE groups ADD COLUMN ended_notified INTEGER DEFAULT 0")
+        if "publisher_id" not in cols:
+            c.execute("ALTER TABLE groups ADD COLUMN publisher_id INTEGER DEFAULT 0")
         if "poster" not in cols:
             c.execute("ALTER TABLE groups ADD COLUMN poster BLOB")
         if "poster_mime" not in cols:
@@ -238,7 +241,7 @@ def is_no_win(name):
 
 
 def notify_win(chat_id, group, user, prize):
-    """中奖后：群里公告 @中奖人，并私聊通知本群管理员（没私聊过机器人的管理员会发不出去，忽略）。"""
+    """中奖后：群里公告 @中奖人，并私聊通知发布活动的管理员。"""
     if is_no_win(prize["name"]):
         return
     item = prize.get("item") or ""
@@ -250,13 +253,17 @@ def notify_win(chat_id, group, user, prize):
             "chat_id": chat_id, "parse_mode": "HTML",
             "text": f"🎉 恭喜 {mention} 抽中 <b>{prize_text}</b>！\n请管理员联系中奖人发奖。",
         })
-    admins = tg("getChatAdministrators", {"chat_id": chat_id}, timeout=10) or []
-    for a in admins:
-        au = a.get("user") or {}
-        if au.get("is_bot") or au.get("id") == user["id"]:
-            continue
+    # 只私聊通知发布活动的管理员；没记录发布人时通知群主
+    target = group.get("publisher_id") or 0
+    if not target:
+        admins = tg("getChatAdministrators", {"chat_id": chat_id}, timeout=10) or []
+        for a in admins:
+            if a.get("status") == "creator":
+                target = (a.get("user") or {}).get("id") or 0
+                break
+    if target:
         tg("sendMessage", {
-            "chat_id": au["id"], "parse_mode": "HTML",
+            "chat_id": target, "parse_mode": "HTML",
             "text": f"🏆 中奖通知\n群「{group.get('title') or chat_id}」里 {mention} 抽中了 <b>{prize_text}</b>，记得发奖。",
         }, timeout=10)
 
@@ -493,6 +500,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/admin/announce":
             if not is_admin:
                 return self.send_json({"error": "只有本群管理员才能发开奖通知"}, 403)
+            with _db_lock, db() as c:
+                c.execute("UPDATE groups SET publisher_id=? WHERE chat_id=?", (user["id"], chat_id))
             msg = send_lottery_card(chat_id, group.get("title", ""),
                                     announce_text=str(data.get("text", ""))[:500], pin=True)
             if not msg:
@@ -663,6 +672,8 @@ def handle_update(upd):
             sender = (msg.get("from") or {}).get("id")
             member = tg("getChatMember", {"chat_id": chat_id, "user_id": sender}, timeout=10) or {}
             if member.get("status") in ("creator", "administrator"):
+                with _db_lock, db() as c:
+                    c.execute("UPDATE groups SET publisher_id=? WHERE chat_id=?", (sender, chat_id))
                 extra = text.split(None, 1)[1] if len(text.split(None, 1)) > 1 else ""
                 send_lottery_card(chat_id, chat.get("title", ""), announce_text=extra, pin=True)
             else:
