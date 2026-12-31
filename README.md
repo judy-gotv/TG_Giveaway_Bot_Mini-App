@@ -55,7 +55,11 @@ docker logs -f tg-lottery   # 看到 [bot] @xxx 开始轮询、[web] ... 即成�
 
 ## 必须：在 BotFather 注册 Mini App
 
-群里打开 Mini App 必须走直达链接，所以要注册一次：
+群里打开 Mini App 必须走直达链接，二选一：
+
+**方式 A（简单）**：@BotFather → /mybots → 选机器人 → Bot Settings → Configure Mini App → Enable Mini App，URL 填 `https://你的域名/`。不用填 MINI_APP_NAME。
+
+**方式 B**：注册独立应用：
 @BotFather 发 `/newapp` → 选你的机器人 → 填标题/描述/图片 →
 **Web App URL 填 `https://你的域名/`** → 短名填一个英文词（如 `choujiang`）。
 然后把短名写进服务器 `.env` 的 `MINI_APP_NAME=choujiang`，重启容器。

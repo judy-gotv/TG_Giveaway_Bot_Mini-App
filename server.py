@@ -517,10 +517,11 @@ def send_lottery_card(chat_id, title=""):
     # 群里不能用 web_app 按钮，必须用 t.me/<bot>/<app>?startapp=<chat_id> 直达链接
     # （应用需先在 BotFather 用 /newapp 注册，URL 填 PUBLIC_URL）
     if MINI_APP_NAME:
-        button = {"text": "🎁 打开转盘抽奖",
-                  "url": f"https://t.me/{bot_username()}/{MINI_APP_NAME}?startapp={chat_id}"}
+        link = f"https://t.me/{bot_username()}/{MINI_APP_NAME}?startapp={chat_id}"
     else:
-        button = {"text": "🎁 打开转盘抽奖", "url": miniapp_url(chat_id)}
+        # 主 Mini App（BotFather 里 Enable Mini App 并填 URL）直达链接
+        link = f"https://t.me/{bot_username()}?startapp={chat_id}"
+    button = {"text": "🎁 打开转盘抽奖", "url": link}
     tg("sendMessage", {
         "chat_id": chat_id,
         "text": "🎡 转盘抽奖开始啦！\n群成员点下面按钮打开抽奖页。\n管理员点开后可改本群奖品、次数和指定必加频道。",
