@@ -474,7 +474,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/admin/save":
             if not is_admin:
                 return self.send_json({"error": "只有本群管理员才能改设置"}, 403)
-            return self.admin_save(chat_id, data)
+            return self.admin_save(chat_id, data, user)
 
         if path == "/api/admin/poster":
             if not is_admin:
@@ -518,7 +518,7 @@ class Handler(BaseHTTPRequestHandler):
 
         self.send_json({"error": "not found"}, 404)
 
-    def admin_save(self, chat_id, data):
+    def admin_save(self, chat_id, data, user=None):
         cfg = data.get("config") or {}
         prizes = cfg.get("prizes") or []
         if not (2 <= len(prizes) <= 12):
@@ -570,6 +570,9 @@ class Handler(BaseHTTPRequestHandler):
                  1 if cfg.get("announce_wins", True) else 0, deadline,
                  0 if deadline > int(time.time()) else 1, chat_id),
             )
+            if user and user.get("id"):
+                c.execute("UPDATE groups SET publisher_id=? WHERE chat_id=? AND publisher_id=0",
+                          (user["id"], chat_id))
             c.execute("DELETE FROM prizes WHERE chat_id=?", (chat_id,))
             for i, p in enumerate(clean):
                 c.execute(
