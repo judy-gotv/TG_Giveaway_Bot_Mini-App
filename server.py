@@ -714,6 +714,11 @@ def poll_loop():
         print("[bot] 未配置 BOT_TOKEN，只启动网页服务", flush=True)
         return
     tg("deleteWebhook", {"drop_pending_updates": False}, timeout=10)
+    tg("setMyCommands", {"commands": [
+        {"command": "lottery", "description": "开启本群转盘抽奖"},
+        {"command": "announce", "description": "管理员发开奖通知并置顶"},
+        {"command": "help", "description": "使用说明"},
+    ]}, timeout=10)
     print(f"[bot] @{bot_username()} 开始轮询", flush=True)
     offset = 0
     while True:
